@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { trackEvent } from "../analytics/pendo";
 import { authApi, type Account, type User } from "../api/auth";
 import { clearSession, readSession, saveSession } from "./session";
 
@@ -42,17 +43,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const signedIn = await authApi.signIn(email, password);
     saveSession(signedIn);
     setSession(signedIn);
+    // The Tripwise API accepted the credentials and the session was saved.
+    trackEvent("Signed in", {
+      user_role: signedIn.user.role,
+      account_plan: signedIn.account.plan,
+    });
   }, []);
 
   const signOut = useCallback(async () => {
+    const signingOut = readSession();
+    let logoutSucceeded = false;
     try {
       await authApi.signOut();
+      logoutSucceeded = true;
     } finally {
       clearSession();
       // Start a new anonymous Novus (Pendo) visitor, so the next user isn't tracked as this one.
       // The install snippet doesn't stub clearSession, so skip it if the agent hasn't loaded.
       pendo.clearSession?.();
       setSession(null);
+      // The session was cleared from the browser after calling the logout endpoint.
+      trackEvent("Signed out", {
+        user_role: signingOut?.user.role ?? "unknown",
+        account_plan: signingOut?.account.plan ?? "unknown",
+        logout_succeeded: logoutSucceeded,
+      });
     }
   }, []);
 
